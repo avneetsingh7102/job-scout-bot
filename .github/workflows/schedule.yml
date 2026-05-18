@@ -1,28 +1,36 @@
-name: Free Job Scout Bot
+name: Job Scout Bot
 
 on:
   schedule:
-    - cron: '0 */4 * * *'  # Automatically sweeps job boards every 4 hours
-  workflow_dispatch:      # Lets you manually hit a "Run" button to test it
+    - cron: '0 7,12,17,21 * * *'
+  workflow_dispatch:
 
 jobs:
   scout:
     runs-on: ubuntu-latest
     steps:
-      - name: Copy Code
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Python
+      - name: Setup Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.10'
+          python-version: '3.12'
 
       - name: Install Dependencies
         run: pip install -r requirements.txt
 
-      - name: Execute Search
+      - name: Restore seen jobs cache
+        uses: actions/cache@v4
+        with:
+          path: seen_jobs.json
+          key: seen-jobs-${{ github.run_id }}
+          restore-keys: seen-jobs-
+
+      - name: Run Scout
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SEEN_JOBS_FILE: seen_jobs.json
         run: python bot.py

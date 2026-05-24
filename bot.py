@@ -19,6 +19,9 @@ HEADERS = {
 
 BATCH_SIZE = 10
 
+# Minimum fit score (out of 10) a career job must have to be sent
+MIN_FIT_SCORE = 7
+
 CAREER_QUERIES_KARRIERE = [
     "werkstudent",
     "working-student",
@@ -59,19 +62,66 @@ ODD_JOB_QUERIES_STEPSTONE = [
     "servicekraft/in-linz",
 ]
 
-CANDIDATE_PROFILE = """MSc Science Computing student at IT:U Linz, Austria. Born 2002, Indian, German A2, English C1.
+# Detailed profile used by the LLM to score job fit.
+# Plain English descriptions of what makes a job good or bad for this candidate.
+CANDIDATE_PROFILE = """
+ABOUT THE CANDIDATE:
+MSc Science Computing student at IT:U Linz, Austria (2024–2026, currently enrolled).
+Previously: BE Computer Science & Engineering with Data Science minor, Manipal University India (2020–2024).
+Lives in Linz, Austria. Can work in Linz or fully remote within Europe.
 
-CAREER BACKGROUND:
-- Associate Product Manager at Zelta Tech (Mar 2024 - Mar 2025): Algo trading platform, quantitative strategy coder, Web3 gaming. Led end-to-end product lifecycle, KYC/AML compliance, agile implementation for 50k+ users.
-- Product Management Intern at Antino (Jun 2023 - Jan 2024): Market research, 50+ user interviews, ERP system (14 modules, 8-member team), job portal app revamp.
-- Education: BE Computer Science & Engineering (Data Science minor) from Manipal University.
-- Tech: Python, C/C++, SQL, ROS 2, Arduino, Unity, Machine Learning, Data Analytics, Figma, Jira.
-- Certs: IBM Data Analysis with Python, Oracle SQL, AWS ML Foundations.
-- Target career roles: Product Management, Software Engineering, Data Science/ML, Robotics, XR/VR — internships or Werkstudent (working student) positions.
+LANGUAGES:
+- German: A2 only (very basic — can handle greetings, simple tasks, not professional communication)
+- English: C1 (fully proficient, can work in English-only teams)
+IMPORTANT: Reject any job that requires German B1, B2, C1, or C2. Only German A2 or English-only roles are realistic.
 
-ODD JOB PROFILE:
-- Reliable student seeking any part-time job (max 20h/week) in Linz to support living costs.
-- Open to: cafe, restaurant, gastro, warehouse, retail, delivery, cleaning, service, kitchen help — anything."""
+WORK EXPERIENCE (what they've actually done):
+1. Associate Product Manager — Zelta Tech (Mar 2024 – Mar 2025, remote)
+   - Algo trading platform and Web3 gaming product for 50,000+ users
+   - Owned the full product lifecycle end-to-end
+   - Led KYC/AML compliance features, ran agile sprints
+   - Did quantitative strategy coding in Python
+   - This is real product management experience at a tech startup
+
+2. Product Management Intern — Antino Labs (Jun 2023 – Jan 2024)
+   - Conducted 50+ user interviews
+   - Shipped an ERP system (14 modules) with an 8-person team
+   - Revamped a job portal app from scratch
+
+TECHNICAL SKILLS (honest assessment):
+- Strong (can do this in a job today): Python, SQL, Product Management, Agile/Scrum, Figma, Jira, user research
+- Good (enough for intern/student work): C/C++, Machine Learning basics, Data Analytics, ROS 2, Arduino, Unity (VR/AR)
+- Certifications: IBM Data Analysis with Python, Oracle SQL, AWS ML Foundations
+
+TARGET ROLES — RANKED BY REALISTIC CHANCE OF GETTING THE JOB:
+1. Product Manager Intern / Werkstudent PM / APM Intern
+   → BEST FIT. Has 2 years of real PM experience. Will stand out vs typical applicants.
+2. Software Engineering Intern / Werkstudent SWE (Python, data, or ML focus)
+   → STRONG FIT. Python/SQL/ML skills, CS degree background.
+3. Data Science / Data Analytics Intern or Werkstudent
+   → STRONG FIT. DS minor, IBM cert, Python/SQL, ML basics.
+4. Robotics Engineering Intern (ROS 2 / embedded systems)
+   → GOOD FIT. Has ROS 2 and Arduino experience from coursework.
+5. XR/VR Developer Intern (Unity)
+   → GOOD FIT. Unity experience, but limited professional projects in this domain.
+
+WHAT MAKES A JOB ACHIEVABLE (score high):
+- Title says: Werkstudent, Praktikum, Intern, Internship, Junior, Entry Level, Trainee, APM
+- Role is in Product Management, Software Engineering, Data Science, ML, Robotics, or XR/VR
+- English-speaking team, or German is explicitly not required / A2 is fine
+- Company is a tech startup, scale-up, or software company
+- Located in Austria (any city), or 100% remote in Europe
+- Requires skills the candidate actually has: Python, SQL, PM experience, Agile, Figma, Jira, ML
+
+WHAT MAKES A JOB UNREALISTIC (score low):
+- Requires 2+ years of professional experience (student can't meet this)
+- Requires German B1 or higher (hard blocker — candidate has A2 only)
+- Senior, Lead, Manager, Director, Head, Principal titles (too senior)
+- PhD required
+- Roles in non-tech domains: nursing, law, accounting, sales, marketing, HR, logistics management
+- Roles primarily in German with no English option
+- Located outside Austria with no remote option
+"""
 
 
 def get_groq_client():
@@ -164,30 +214,50 @@ def scrape_stepstone(query):
     return jobs
 
 
-def ai_filter_career_batch(jobs):
+def ai_score_career_batch(jobs):
+    """Score each job 1-10 for how likely this candidate is to actually get it.
+    Returns only jobs scoring >= MIN_FIT_SCORE, sorted highest score first.
+    Each returned job has 'fit_score' (int) and 'fit_reason' (str) added."""
     if not jobs:
         return []
     job_list = "\n".join(
         f"{i+1}. \"{j['title']}\" at {j['company']} in {j['location']} ({j['source']})"
         for i, j in enumerate(jobs)
     )
-    prompt = f"""You are a job matching assistant. Evaluate these jobs for the candidate in ONE pass.
+    prompt = f"""You are a career advisor helping a student find jobs they can ACTUALLY GET — not just jobs that sound related.
+Score each job from 1 to 10 based on how likely this specific candidate is to successfully get an interview and pass it.
 
+CANDIDATE PROFILE:
 {CANDIDATE_PROFILE}
 
-RULES:
-- MATCH if the role fits target career roles AND is in Austria.
-- MATCH if the role fits AND is explicitly 100% remote in Europe.
-- REJECT if it requires 5+ years experience (only junior/entry/intern/werkstudent).
-- REJECT if outside Europe or not remote-friendly.
-- REJECT if clearly unrelated (e.g. nursing, legal, accounting with no tech component).
+HOW TO SCORE (be strict — most jobs should score 5 or below):
+- 9–10: Near-perfect. Entry-level/student role, exact domain match, candidate has 80%+ of requirements, English OK or German not required, Austria/remote.
+- 7–8: Good fit. Role matches core skills or target domain. Student/intern level. Candidate meets 60%+ of requirements. Language is manageable.
+- 5–6: Partial fit. Some overlap but real gaps — e.g. requires intermediate German, or 1-2 years experience they don't have.
+- 3–4: Weak fit. Mostly unrelated domain, or level is too senior, or language is a hard barrier.
+- 1–2: No fit. Wrong field entirely, requires 5+ years, PhD, senior leadership, etc.
 
-JOBS:
+HARD DISQUALIFIERS — automatically score 3 or below regardless of title:
+- Requires German B1, B2, C1, or C2 (candidate has A2 only — this is a real blocker)
+- Requires 3+ years of professional experience
+- Senior, Lead, Head, Director, Principal, Manager (non-entry titles)
+- Outside Austria with no remote option
+- Non-tech domains: nursing, law, accounting, HR, sales, physical trade roles (electrician, plumber, etc.)
+
+COMMON TRAPS — do NOT score these highly just because they sound related:
+- "Produktmanager" requiring 5+ years → score 2
+- "Software Engineer" requiring German C1 → score 3
+- "Data Scientist" requiring a PhD → score 2
+- "Marketing Manager" at a tech company → score 3 (wrong role type)
+- "Werkstudent Marketing" → score 4 (wrong domain)
+- "Junior Developer" with no German requirement at a software company → score 8
+
+JOBS TO EVALUATE:
 {job_list}
 
-Reply ONLY in JSON array. Each element: {{"index": 1, "match": true/false}}
-Only include jobs where match=true. If none match, return empty array [].
-Do NOT include cover letters — just the matching indices."""
+Reply ONLY as a JSON object with a "jobs" array. Include ONLY jobs that score {MIN_FIT_SCORE} or higher.
+Format: {{"jobs": [{{"index": 1, "score": 8, "reason": "Werkstudent PM at tech startup, English OK, matches PM background exactly"}}, ...]}}
+If no jobs score {MIN_FIT_SCORE}+, return: {{"jobs": []}}"""
 
     try:
         resp = get_groq_client().chat.completions.create(
@@ -196,17 +266,25 @@ Do NOT include cover letters — just the matching indices."""
             response_format={"type": "json_object"},
         )
         result = json.loads(resp.choices[0].message.content)
-        if isinstance(result, dict):
-            result = result.get("matches", result.get("results", result.get("jobs", [])))
-        matched_indices = set()
-        for item in result:
-            if isinstance(item, dict) and item.get("match") is True:
-                matched_indices.add(item.get("index", 0) - 1)
-            elif isinstance(item, int):
-                matched_indices.add(item - 1)
-        return [jobs[i] for i in matched_indices if 0 <= i < len(jobs)]
+        items = result.get("jobs", result.get("matches", result.get("results", [])))
+
+        scored_jobs = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            idx = item.get("index", 0) - 1
+            score = item.get("score", 0)
+            reason = item.get("reason", "")
+            if 0 <= idx < len(jobs) and score >= MIN_FIT_SCORE:
+                job = dict(jobs[idx])
+                job["fit_score"] = score
+                job["fit_reason"] = reason
+                scored_jobs.append(job)
+
+        scored_jobs.sort(key=lambda x: x["fit_score"], reverse=True)
+        return scored_jobs
     except Exception as e:
-        print(f"AI career filter error: {e}", file=sys.stderr)
+        print(f"AI career scoring error: {e}", file=sys.stderr)
         return []
 
 
@@ -245,14 +323,18 @@ def generate_cover_letters(jobs):
     if not jobs:
         return {}
     job_list = "\n".join(
-        f"{i+1}. \"{j['title']}\" at {j['company']} ({j['location']})"
+        f"{i+1}. \"{j['title']}\" at {j['company']} ({j['location']}). "
+        f"Why they fit: {j.get('fit_reason', 'strong background match')}"
         for i, j in enumerate(jobs[:5])
     )
-    prompt = f"""Write a SHORT 2-sentence cover letter for each job. Candidate has Python, C++, ROS 2, Unity, ML, Product Management experience. MSc Computing student at IT:U Linz.
+    prompt = f"""Write a SHORT 2-sentence cover letter for each job. Reference the specific skills/experience that make this candidate a fit.
 
-JOBS:
+CANDIDATE SUMMARY: MSc Computing student at IT:U Linz. 2 years PM experience (Zelta Tech algo trading + Antino ERP). Strong in Python, SQL, ML, Agile. Seeking Werkstudent/internship. English C1, German A2.
+
+JOBS AND FIT CONTEXT:
 {job_list}
 
+Be direct and specific — mention the matching skills. Start with the strongest relevant experience.
 Reply ONLY in JSON: {{"1": "cover letter text", "2": "cover letter text"}}"""
 
     try:
@@ -268,13 +350,18 @@ Reply ONLY in JSON: {{"1": "cover letter text", "2": "cover letter text"}}"""
 
 
 def send_career_job(job, cover_letter=""):
+    score = job.get("fit_score")
+    reason = job.get("fit_reason", "")
+    score_line = f" | Fit: {score}/10" if score else ""
     msg = (
-        f"*CAREER*\n"
+        f"*CAREER*{score_line}\n"
         f"*{job['title']}*\n"
         f"_{job['company']}_\n"
         f"{job['location']}\n"
         f"[Apply]({job['link']}) | {job['source']}"
     )
+    if reason:
+        msg += f"\n_{reason}_"
     if cover_letter:
         msg += f"\n\n{cover_letter}"
     send_telegram(msg)
@@ -332,11 +419,15 @@ def scan_and_alert():
     career_list = list(new_career.values())
     odd_list = list(new_odd.values())
 
+    # Score career jobs — only those scoring MIN_FIT_SCORE+ are returned, sorted by score
     career_matches = []
     for i in range(0, len(career_list), BATCH_SIZE):
         batch = career_list[i:i + BATCH_SIZE]
-        career_matches.extend(ai_filter_career_batch(batch))
-    print(f"\nCareer matches: {len(career_matches)}")
+        career_matches.extend(ai_score_career_batch(batch))
+    career_matches.sort(key=lambda x: x.get("fit_score", 0), reverse=True)
+    print(f"\nCareer matches (score >= {MIN_FIT_SCORE}): {len(career_matches)}")
+    for j in career_matches:
+        print(f"  [{j['fit_score']}/10] {j['title']} @ {j['company']} — {j['fit_reason']}")
 
     odd_matches = []
     for i in range(0, len(odd_list), BATCH_SIZE):
@@ -363,7 +454,6 @@ def scan_and_alert():
         send_odd_job(job)
 
     save_seen_jobs(seen)
-    total = len(career_matches) + len(odd_matches)
     print(f"\nDone: {len(career_matches)} career + {len(odd_matches)} odd jobs sent to Telegram")
 
 
